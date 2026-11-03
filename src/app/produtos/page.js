@@ -22,21 +22,54 @@ export default function ProdutosPage() {
   }, [])
 
   // Função para enviar o novo produto para a NOSSA API via POST
+// Função para enviar o novo produto para a NOSSA API via POST
   const handleSubmit = async (e) => {
-    e.preventDefault()
-    setCarregando(true)
+    e.preventDefault();
+    setEnviando(true);
 
+    let urlImagem = '';
+
+    // 1. Envia a imagem para o Cloudinary se houver uma imagem selecionada
+    if (imagem && typeof imagem !== 'string') {
+      const formData = new FormData();
+      formData.append('file', imagem);
+
+      const resUpload = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const dataUpload = await resUpload.json();
+      if (dataUpload.url) {
+        urlImagem = dataUpload.url;
+      }
+    } else if (typeof imagem === 'string') {
+      urlImagem = imagem;
+    }
+
+    // 2. Salva o produto no MongoDB com a URL da imagem
     await fetch('/api/produtos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nome, preco }),
-    })
+      body: JSON.stringify({
+        nome,
+        preco,
+        descricao,
+        categoria,
+        imagem: urlImagem,
+      }),
+    });
 
-    setNome('')
-    setPreco('')
-    setCarregando(false)
-    carregarProdutos() // Recarrega a lista para mostrar o novo item adicionado!
-  }
+    // Limpa os campos
+    setNome('');
+    setPreco('');
+    if (typeof setCategoria === 'function') setCategoria('Lanches');
+    if (typeof setDescricao === 'function') setDescricao('');
+    removerFoto(); // Executa o reset da imagem e da pré-visualização
+
+    setEnviando(false);
+    carregarProdutos(); // Recarrega a lista para mostrar o novo item
+  };
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-6">

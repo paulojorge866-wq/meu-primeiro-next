@@ -60,16 +60,16 @@ useEffect(() => {
   const [editandoId, setEditandoId] = useState(null)
   const [enviando, setEnviando] = useState(false)
 
-  const handleImageChange = (e) => {
-  const file = e.target.files[0]
-  if (file) {
-    setImagem(file)
-    setPreview(URL.createObjectURL(file)) // Cria o link temporário para pré-visualizar
+const handleImageChange = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) {
+      setImagem(file); // Guarda o ficheiro File para o Cloudinary
+      setPreview(URL.createObjectURL(file)); // Atualiza o preview visual
+    }
   }
-}
 const removerFoto = () => {
     setImagem(null)
-    setPreview('')
+    setPreview(null)
   }
 
   const handleDocumentoChange = (e) => {
@@ -138,21 +138,25 @@ const removerFoto = () => {
   setSenhaInput('');
 }
 
-  async function buscarProdutos() {
-    try {
-      const resposta = await fetch('/api/produtos')
-      if (!resposta.ok) return setProdutos([])
-      const dados = await resposta.json()
-      if (Array.isArray(dados)) {
-        setProdutos(dados)
-        if (dados.length > 0) setProdutoExtraId(dados[0]._id)
-      }
-    } catch (erro) {
+async function buscarProdutos() {
+  try {
+    const resposta = await fetch('/api/produtos')
+    const dados = await resposta.json()
+    console.log("Dados recebidos da API produtos:", dados) // <--- Adiciona esta linha para ver a resposta
+
+    if (Array.isArray(dados)) {
+      setProdutos(dados)
+      if (dados.length > 0) setProdutoExtraId(dados[0]._id)
+    } else {
       setProdutos([])
-    } finally {
-      setCarregando(false)
     }
+  } catch (erro) {
+    console.error(erro)
+    setProdutos([])
+  } finally {
+    setCarregando(false)
   }
+}
 
   async function buscarPedidos() {
     try {
@@ -428,33 +432,61 @@ setTimeout(() => {
   }
 
   function cancelarEdicao() {
-    setEditandoId(null)
-    setNome('')
-    setPreco('')
-    setDescricao('')
-    setCategoria('Lanches')
-    setImagem('')
-  }
+  setEditandoId(null);
+  setNome('');
+  setPreco('');
+  setCategoria('Lanches');
+  setDescricao('');
+  setImagem(null);
+  setPreview(null)
+}
 
-  async function handleSubmit(e) {
-    e.preventDefault()
-    if (!nome || !preco) return
-    setEnviando(true)
+async function handleSubmit(e) {
+    e.preventDefault();
+    if (!nome || !preco) return;
+    setEnviando(true);
+
     try {
-      const url = editandoId ? `/api/produtos?id=${editandoId}` : '/api/produtos'
+      let urlImagem = imagem;
+
+      // Se "imagem" for um ficheiro selecionado (objeto File), envia para o Cloudinary
+      if (imagem && typeof imagem !== 'string') {
+        const formData = new FormData();
+        formData.append('file', imagem);
+
+        const resUpload = await fetch('/api/upload', {
+          method: 'POST',
+          body: formData,
+        });
+
+        const dataUpload = await resUpload.json();
+        if (dataUpload.url) {
+          urlImagem = dataUpload.url; // Pega a URL em texto simples!
+        }
+      }
+
+      // Envia os dados para a API de produtos
+      const url = editandoId ? `/api/produtos?id=${editandoId}` : '/api/produtos';
       const res = await fetch(url, {
         method: editandoId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nome, preco, descricao, categoria, imagem }),
-      })
+        body: JSON.stringify({
+          nome,
+          preco,
+          descricao,
+          categoria,
+          imagem: urlImagem, // Envia apenas a string da URL
+        }),
+      });
+
       if (res.ok) {
-        cancelarEdicao()
-        await buscarProdutos()
+        cancelarEdicao(); // Limpa imagem e preview!
+        await buscarProdutos();
       }
     } catch (erro) {
-      console.error(erro)
+      console.error(erro);
     } finally {
-      setEnviando(false)
+      setEnviando(false);
     }
   }
 
@@ -712,12 +744,25 @@ pedidosPagos.forEach((p) => {
 <div className="flex flex-col gap-2 my-2">
   <label className="text-xs font-medium text-slate-300">Foto do Produto</label>
   
-  <input 
-    type="file" 
-    accept="image/*"
-    onChange={handleImageChange}
-    className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-3 file:rounded file:border-0 file:bg-amber-500 file:text-white file:font-semibold hover:file:bg-amber-600 cursor-pointer"
-  />
+<input
+  key={imagem ? (typeof imagem === 'string' ? imagem : imagem.name) : 'vazio'}
+  type="file"
+  accept="image/*"
+  onChange={handleImageChange}
+  className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-3 file:rounded file:border-0 file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600"
+/>
+
+<input
+  type="text"
+  placeholder="Ou cole o link da foto (Unsplash, web...)"
+  value={typeof imagem === 'string' ? imagem : ''}
+  onChange={(e) => {
+    const url = e.target.value;
+    setImagem(url);
+    setPreview(url);
+  }}
+  className="w-full bg-slate-900 border border-slate-700 rounded-md p-2 text-xs text-slate-100 focus:border-amber-500 outline-none mt-2"
+/>
 
   {/* Exibe a imagem selecionada antes de salvar */}
   {preview && (
@@ -738,9 +783,17 @@ pedidosPagos.forEach((p) => {
   )}
 
 </div>
-                  <textarea value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Descrição" rows="2" className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-sm text-white focus:border-amber-500 outline-none"></textarea>
-                  <button type="submit" disabled={enviando} className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 rounded text-sm disabled:opacity-50">{enviando ? 'Salvando...' : 'Salvar'}</button>
-                  {editandoId && <button type="button" onClick={cancelarEdicao} className="w-full bg-slate-700 text-slate-300 font-semibold py-1 rounded text-xs mt-1">Cancelar</button>}
+                <textarea value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Descrição" className="w-full bg-slate-900 border border-slate-700 rounded-md p-2 text-slate-100" />
+
+<button type="submit" disabled={enviando} className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-md disabled:opacity-50">
+  {enviando ? 'Salvando...' : 'Salvar'}
+</button>
+
+{editandoId && (
+  <button type="button" onClick={cancelarEdicao} className="w-full bg-slate-700 text-slate-200 py-2 rounded-md mt-1">
+    Cancelar
+  </button>
+)}
                 </form>
               </section>
 
