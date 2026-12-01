@@ -14,6 +14,7 @@ const [abaAtiva, setAbaAtiva] = useState('cardapio');
   const [pedidos, setPedidos] = useState([])
   const [carregando, setCarregando] = useState(true)
   const [documento, setDocumento] = useState('')
+  const [incluirTaxa, setIncluirTaxa] = useState(true);
 
   function mudarAba(novaAba) {
   setAbaAtiva(novaAba);
@@ -509,7 +510,7 @@ async function handleSubmit(e) {
     return bateuCat && bateuNome
   })
 
-  const listaMesas = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10,]
+  const listaMesas = Array.from({length: 30},(_,i) =>i+1);
 
   const pedidosPagos = pedidos.filter((p) => p.pagamentoStatus === 'Pago')
 
@@ -1036,12 +1037,31 @@ pedidosPagos.forEach((p) => {
                                 </div>
                               )}
                             </div>
+                            <div className="border-t border-slate-800 pt-2 space-y-1.5">
+  <div className="flex justify-between text-slate-400">
+    <span>Subtotal:</span>
+    <span className="text-white font-medium">R$ {totalMesa.toFixed(2)}</span>
+  </div>
+
+  <label className="flex items-center justify-between text-amber-400 cursor-pointer">
+    <div className="flex items-center gap-2">
+      <input
+        type="checkbox"
+        checked={incluirTaxa}
+        onChange={(e) => setIncluirTaxa(e.target.checked)}
+        className="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer"
+      />
+      <span>Taxa de Serviço (10%)</span>
+    </div>
+    <span className="font-semibold">R$ {(totalMesa * 0.1).toFixed(2)}</span>
+  </label>
+</div>
 
                             <div className="border-t border-slate-700 pt-2 space-y-2">
-                              <div className="flex justify-between items-center"><span className="text-sm font-bold">Total da Mesa:</span><span className="text-2xl font-extrabold text-green-400">R$ {totalMesa.toFixed(2)}</span></div>
+                              <div className="flex justify-between items-center"><span className="text-sm font-bold">Total da Mesa:</span><span className="text-2xl font-extrabold text-green-400">R$ {(incluirTaxa ? totalMesa * 1.1 : totalMesa).toFixed(2)}</span></div>
                               <button 
   disabled={carregandoFechamento}
-  onClick={() => fecharContaMesa(mesaSelecionada, totalMesa)} 
+  onClick={() => fecharContaMesa(mesaSelecionada, incluirTaxa ? totalMesa * 1.1 : totalMesa)} 
   className={`w-full bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded transition-colors ${carregandoFechamento ? 'opacity-50 cursor-not-allowed' : ''}`}
 >
   {carregandoFechamento ? 'A fechar mesa...' : 'Fechar Mesa'}
@@ -1346,6 +1366,50 @@ pedidosPagos.forEach((p) => {
       <p className="text-slate-300 text-sm">
         Deseja confirmar o pagamento em <strong className="text-amber-400">{formaPagamento}</strong> e fechar a <strong className="text-amber-400">Mesa {mesaSelecionada}</strong>?
       </p>
+      {(() => {
+  const pedidosDaMesa = pedidos.filter((p) => {
+    const mesaPedido = String(p.mesa || '').replace(/\D/g, '');
+    const mesaAtual = String(mesaSelecionada || '').replace(/\D/g, '');
+    const statusAtivo = !['finalizado', 'cancelado'].includes(
+      String(p.status || '').toLowerCase()
+    );
+    return mesaPedido === mesaAtual && statusAtivo;
+  });
+
+  const subtotalMesa = pedidosDaMesa.reduce(
+    (acc, p) => acc + (Number(p.preco) || 0) * (Number(p.quantidade) || 1),
+    0
+  );
+  const taxaMesa = subtotalMesa * 0.1;
+  const totalCalculado = incluirTaxa ? subtotalMesa + taxaMesa : subtotalMesa;
+
+  return (
+    <div className="my-3 p-3 bg-slate-900/60 rounded-lg text-slate-300 text-sm space-y-2 text-left border border-slate-700">
+      <div className="flex justify-between">
+        <span>Subtotal dos Itens:</span>
+        <span className="font-semibold text-white">R$ {subtotalMesa.toFixed(2)}</span>
+      </div>
+
+      <label className="flex items-center justify-between text-amber-400 cursor-pointer pt-2 border-t border-slate-800">
+        <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={incluirTaxa}
+            onChange={(e) => setIncluirTaxa(e.target.checked)}
+            className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
+          />
+          <span>Taxa de Serviço (10%)</span>
+        </div>
+        <span className="font-semibold">R$ {taxaMesa.toFixed(2)}</span>
+      </label>
+
+      <div className="flex justify-between font-bold text-white text-base pt-2 border-t border-slate-700">
+        <span>Total a Pagar:</span>
+        <span className="text-emerald-400">R$ {totalCalculado.toFixed(2)}</span>
+      </div>
+    </div>
+  );
+})()}
       <div className="flex gap-3 justify-center pt-2">
         <button 
           type="button"
@@ -1358,9 +1422,22 @@ pedidosPagos.forEach((p) => {
           type="button"
           onClick={() => {
             setModalConfirmacao(false);
-            const pedidosMesa = pedidos.filter((p) => Number(p.mesa) === Number(mesaSelecionada) && p.pagamentoStatus !== 'Pago');
-            const totalDaMesa = pedidosMesa.reduce((acc, p) => acc + (Number(p.preco) * Number(p.quantidade || 1)), 0);
-            fecharContaMesa(mesaSelecionada, totalDaMesa);
+            const pedidosMesa = pedidos.filter((p) => {
+  const mesaPedido = String(p.mesa || '').replace(/\D/g, '');
+  const mesaAtual = String(mesaSelecionada || '').replace(/\D/g, '');
+  const statusAtivo = !['finalizado', 'cancelado'].includes(
+    String(p.status || '').toLowerCase()
+  );
+  return mesaPedido === mesaAtual && statusAtivo;
+});
+
+const subtotal = pedidosMesa.reduce(
+  (acc, p) => acc + (Number(p.preco) || 0) * (Number(p.quantidade) || 1),
+  0
+);
+const totalFinal = incluirTaxa ? subtotal * 1.1 : subtotal;
+
+fecharContaMesa(mesaSelecionada, totalFinal);
           }}
           className="px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg font-bold transition-colors"
         >
