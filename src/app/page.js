@@ -344,9 +344,11 @@ await buscarPedidos();
 }
 
   // PREPARAR E IMPRIMIR COMPROVANTE DO CLIENTE
-  function imprimirComprovanteCliente(dadosMesaOuVenda) {
+ function imprimirComprovanteCliente(dadosMesaOuVenda) {
     let itensCupom = []
     let numMesa = ''
+    let subtotalCupom = 0
+    let taxaCupom = 0
     let totalCupom = 0
     let formaPag = 'Pix'
     let dataHoraStr = new Date().toISOString()
@@ -358,41 +360,42 @@ await buscarPedidos();
     if (typeof dadosMesaOuVenda === 'number' || typeof dadosMesaOuVenda === 'string') {
       numMesa = dadosMesaOuVenda
       const pedidosMesa = pedidos.filter((p) => Number(p.mesa) === Number(numMesa) && p.pagamentoStatus !== 'Pago')
-pedidosMesa.forEach((p) => {
-      itensCupom.push(...p.itens)
-    })
+      pedidosMesa.forEach((p) => {
+        itensCupom.push(...p.itens)
+      })
 
-    if (documento && documento.trim() !== '') {
-      docCliente = documento
-    } else {
-      const pedidoComDoc = pedidosMesa.find(p => p.documento && p.documento.trim() !== '')
-      if (pedidoComDoc) {
-        docCliente = pedidoComDoc.documento
+      if (documento && documento.trim() !== '') {
+        docCliente = documento
+      } else {
+        const pedidoComDoc = pedidosMesa.find(p => p.documento && p.documento.trim() !== '')
+        if (pedidoComDoc) {
+          docCliente = pedidoComDoc.documento
+        }
       }
-    }
-      totalCupom = pedidosMesa.reduce((acc, p) => acc + Number(p.total), 0)
+      subtotalCupom = pedidosMesa.reduce((acc, p) => acc + Number(p.total), 0)
+      taxaCupom = incluirTaxa ? Number((subtotalCupom * 0.1).toFixed(2)) : 0
+      totalCupom = Number((subtotalCupom + taxaCupom).toFixed(2))
       formaPag = formaPagamento
       valPago = Number(valorRecebido) || totalCupom
       trocoVal = valPago > totalCupom ? valPago - totalCupom : 0
     } else {
-  // Se for clicado na aba de Relatório (Mesa já paga)
-  numMesa = dadosMesaOuVenda.mesa
-  itensCupom = dadosMesaOuVenda.itens
-  totalCupom = dadosMesaOuVenda.total
-  formaPag = dadosMesaOuVenda.formaPagamento
-  dataHoraStr = dadosMesaOuVenda.data
-  valPago = dadosMesaOuVenda.valorPago || totalCupom
-  trocoVal = dadosMesaOuVenda.troco || 0
-  console.log(">>> PRIMEIRO ITEM DA LISTA:", dadosMesaOuVenda?.itens?.[0])
-// Procura o documento na raiz, no 1º item da lista de 'itens' ou no estado
-// Tenta ler o documento da raiz, do primeiro item da lista de 'itens' ou de um array
-const docDoBanco = 
-  dadosMesaOuVenda?.documento || 
-  dadosMesaOuVenda?.itens?.[0]?.documento
+      // Se for clicado na aba de Relatório (Mesa já paga)
+      numMesa = dadosMesaOuVenda.mesa
+      itensCupom = dadosMesaOuVenda.itens
+      subtotalCupom = dadosMesaOuVenda.subtotal ?? dadosMesaOuVenda.total
+      taxaCupom = dadosMesaOuVenda.taxaServico || 0
+      totalCupom = dadosMesaOuVenda.total
+      formaPag = dadosMesaOuVenda.formaPagamento
+      dataHoraStr = dadosMesaOuVenda.data
+      valPago = dadosMesaOuVenda.valorPago || totalCupom
+      trocoVal = dadosMesaOuVenda.troco || 0
 
-// Se não existir no objeto da venda, pega no estado 'documento' do formulário
-const docCliente = docDoBanco || documento || 'CPF-NAO-INFORMADO'
-}
+      const docDoBanco = 
+        dadosMesaOuVenda?.documento || 
+        dadosMesaOuVenda?.itens?.[0]?.documento
+
+      docCliente = docDoBanco || documento || 'CPF-NAO-INFORMADO'
+    }
 
     // Consolida itens repetidos para o cupom
     const itensAgrupados = Object.values(
@@ -407,21 +410,23 @@ const docCliente = docDoBanco || documento || 'CPF-NAO-INFORMADO'
       }, {})
     )
 
-setDadosCupomCliente({
-  mesa: numMesa,
-  itens: itensAgrupados,
-  total: totalCupom,
-  formaPagamento: formaPag,
-  dataHora: dataHoraStr,
-  valorPago: valPago,
-  troco: trocoVal,
-  documento: docCliente // <-- Envia o documento processado
-})
+    setDadosCupomCliente({
+      mesa: numMesa,
+      itens: itensAgrupados,
+      subtotal: subtotalCupom,
+      taxaServico: taxaCupom,
+      total: totalCupom,
+      formaPagamento: formaPag,
+      dataHora: dataHoraStr,
+      valorPago: valPago,
+      troco: trocoVal,
+      documento: docCliente
+    })
 
-setTimeout(() => {
-  window.print()
-}, 300)
-}
+    setTimeout(() => {
+      window.print()
+    }, 300)
+  }
 
   function iniciarEdicao(produto) {
     setEditandoId(produto._id)
@@ -514,26 +519,39 @@ async function handleSubmit(e) {
 
   const pedidosPagos = pedidos.filter((p) => p.pagamentoStatus === 'Pago')
 
-  const vendasAgrupadas = {}
-pedidosPagos.forEach((p) => {
-  const key = p.codigoFechamento || p._id
-  if (!vendasAgrupadas[key]) {
-    vendasAgrupadas[key] = {
-      id: key,
-      mesa: p.mesa,
-      itens: [...p.itens],
-      total: Number(p.total),
-      formaPagamento: p.formaPagamento || 'Pix',
-      data: p.criadoEm,
-      valorPago: p.valorPago || p.total,
-      troco: p.troco || 0,
-      documento: p.documento || '', // <- ADICIONAR ESSA LINHA
+const vendasAgrupadas = {}
+  pedidosPagos.forEach((p) => {
+    const key = p.codigoFechamento || p._id
+    if (!vendasAgrupadas[key]) {
+      vendasAgrupadas[key] = {
+        id: key,
+        mesa: p.mesa,
+        itens: [...p.itens],
+        subtotal: Number(p.total),
+        total: Number(p.total),
+        formaPagamento: p.formaPagamento || 'Pix',
+        data: p.criadoEm,
+        valorPago: Number(p.valorPago) || Number(p.total),
+        troco: Number(p.troco) || 0,
+        documento: p.documento || '',
+      }
+    } else {
+      vendasAgrupadas[key].itens.push(...p.itens)
+      vendasAgrupadas[key].subtotal += Number(p.total)
+      vendasAgrupadas[key].total += Number(p.total)
     }
-  } else {
-    vendasAgrupadas[key].itens.push(...p.itens)
-    vendasAgrupadas[key].total += Number(p.total)
-  }
-})
+  })
+
+  Object.values(vendasAgrupadas).forEach((venda) => {
+    const totalCobrado = Number((venda.valorPago - venda.troco).toFixed(2))
+    if (totalCobrado > venda.subtotal) {
+      venda.taxaServico = Number((totalCobrado - venda.subtotal).toFixed(2))
+      venda.total = totalCobrado
+    } else {
+      venda.taxaServico = 0
+      venda.total = venda.subtotal
+    }
+  })
 
   const relatorioVendasBruto = Object.values(vendasAgrupadas).sort((a, b) => new Date(b.data) - new Date(a.data))
 
@@ -684,6 +702,12 @@ pedidosPagos.forEach((p) => {
           </table>
 
           <div className="space-y-1 text-right font-bold border-b border-black pb-2 mb-2">
+            {dadosCupomCliente.taxaServico > 0 && (
+              <>
+                <p className="text-[10px] font-normal">Subtotal: R$ {dadosCupomCliente.subtotal.toFixed(2)}</p>
+                <p className="text-[10px] font-normal">Taxa de Serviço (10%): R$ {dadosCupomCliente.taxaServico.toFixed(2)}</p>
+              </>
+            )}
             <p className="text-sm">TOTAL: R$ {dadosCupomCliente.total.toFixed(2)}</p>
             <p className="text-[10px] font-normal">Forma Pagto: {dadosCupomCliente.formaPagamento}</p>
             {dadosCupomCliente.formaPagamento === 'Dinheiro' && (
@@ -899,12 +923,13 @@ pedidosPagos.forEach((p) => {
                   <div className="text-center py-12 text-slate-400"><p className="text-3xl mb-2">👈</p><p className="text-sm font-semibold">Selecione uma mesa</p></div>
                 ) : (
                   (() => {
-                    const pedidosMesa = pedidos.filter((p) => Number(p.mesa) === Number(mesaSelecionada) && p.pagamentoStatus !== 'Pago')
-                    const totalMesa = pedidosMesa.reduce((acc, p) => acc + Number(p.total), 0)
+                  const pedidosMesa = pedidos.filter((p) => Number(p.mesa) === Number(mesaSelecionada) && p.pagamentoStatus !== 'Pago')
+const totalMesa = pedidosMesa.reduce((acc, p) => acc + Number(p.total), 0)
+const totalComTaxa = incluirTaxa ? totalMesa * 1.1 : totalMesa
 
-                    const valorRecebidoNum = Number(valorRecebido) || 0
-                    const trocoCalculado = valorRecebidoNum > totalMesa ? valorRecebidoNum - totalMesa : 0
-                    const valorPorPessoa = totalMesa / (Number(qtdPessoasDivisao) || 1)
+const valorRecebidoNum = Number(valorRecebido) || 0
+const trocoCalculado = valorRecebidoNum > totalComTaxa ? valorRecebidoNum - totalComTaxa : 0
+const valorPorPessoa = totalComTaxa / (Number(qtdPessoasDivisao) || 1)
 
                     return (
                       <div>
@@ -1333,7 +1358,7 @@ pedidosPagos.forEach((p) => {
                                 </table>
                               </div>
 
-                              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-t border-slate-800 pt-2 text-xs gap-1">
+                              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end border-t border-slate-800 pt-2 text-xs gap-2">
                                 <span className="text-slate-400">
                                   Forma: <strong className="text-white">{venda.formaPagamento}</strong>
                                   {venda.formaPagamento === 'Dinheiro' && (
@@ -1342,7 +1367,15 @@ pedidosPagos.forEach((p) => {
                                     </span>
                                   )}
                                 </span>
-                                <span className="text-amber-400 font-bold">Total Consolidado: R$ {venda.total.toFixed(2)}</span>
+                                <div className="text-left sm:text-right space-y-0.5">
+                                  {venda.taxaServico > 0 && (
+                                    <>
+                                      <p className="text-slate-400">Subtotal: R$ {venda.subtotal.toFixed(2)}</p>
+                                      <p className="text-emerald-400">Taxa de Serviço (10%): + R$ {venda.taxaServico.toFixed(2)}</p>
+                                    </>
+                                  )}
+                                  <p className="text-amber-400 font-bold">Total Consolidado: R$ {venda.total.toFixed(2)}</p>
+                                </div>
                               </div>
                             </div>
                             
